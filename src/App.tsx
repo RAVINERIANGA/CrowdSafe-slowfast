@@ -14,11 +14,12 @@ import {
 import { useGoogleLogin } from "@react-oauth/google";
 import { motion, AnimatePresence } from "framer-motion";
 import { Toaster, toast } from "sonner";
+import { BrowserRouter, Routes, Route, useNavigate, useLocation } from "react-router-dom";
 
 const TICK_MS = 2000;
 const MAX_POINTS = 30;
 
-type View = "dashboard" | "logistics" | "sectors" | "analytics" | "settings";
+type View = "dashboard" | "logistics" | "sectors" | "analytics" | "settings" | "heatmap";
 type RiskLevel = "safe" | "warning" | "critical";
 type ZoneType = "stage" | "gate" | "hospitality" | "access";
 
@@ -58,26 +59,24 @@ const ZONES: ZoneConfig[] = [
 
 const getContextActions = (type: ZoneType, risk: RiskLevel): string[] => {
     if (risk === "safe") return ["Monitor", "Normal Ops"];
-
     const actions: Record<ZoneType, Record<Exclude<RiskLevel, "safe">, string[]>> = {
         stage: {
-            warning: ["Check Barriers", "Deploy Front Stewards", "Equalize Density"],
-            critical: ["Pause Event", "Emergency Lighting", "Request EMT Assist", "Open Pit Exits"]
+            warning: ["Check Barriers", "Deploy Front Stewards"],
+            critical: ["Pause Event", "Emergency Lighting", "Open Pit Exits"]
         },
         gate: {
-            warning: ["Open Queue B", "Deploy Guard Surge", "Check Entry Speed"],
-            critical: ["Close Gate", "Redirect to South", "Perimeter Response", "Halt Ticketing"]
+            warning: ["Open Queue B", "Deploy Guard Surge"],
+            critical: ["Close Gate", "Redirect to South", "Halt Ticketing"]
         },
         hospitality: {
-            warning: ["Clear Exit Ways", "Steward Alert", "Slow Service"],
-            critical: ["Evacuate Zone", "Deploy Fire Safety", "Secure Inventory"]
+            warning: ["Clear Exit Ways", "Steward Alert"],
+            critical: ["Evacuate Zone", "Deploy Fire Safety"]
         },
         access: {
-            warning: ["Deploy Guiding Stars", "Limit Flow"],
+            warning: ["Limit Flow"],
             critical: ["Hard Stop Flow", "Deploy Crowd Control"]
         }
     };
-
     return actions[type][risk as Exclude<RiskLevel, "safe">];
 };
 
@@ -90,47 +89,111 @@ const computeRisk = (occPct: number, mins: number): RiskLevel => {
     return "safe";
 };
 
-function LoginPage({ onLogin }: { onLogin: (user: UserData) => void }) {
-    const login = useGoogleLogin({
-        onSuccess: async (tokenResponse) => {
-            const res = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
-                headers: { Authorization: `Bearer ${tokenResponse.access_token}` },
-            });
-            const data = await res.json();
-            onLogin({ name: data.name, email: data.email, picture: data.picture });
-        },
-    });
-
+// --- SUBSYSTEM: HEATMAP ---
+function HeatmapView({ zones }: { zones: ZoneState[] }) {
     return (
-        <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
-            <div className="bg-white p-8 rounded-xl border border-slate-200 w-full max-w-[380px] shadow-lg shadow-slate-200/50">
-                <h1 className="text-2xl font-bold text-center mb-8 text-slate-900 font-sans tracking-tight">CrowdSafe Terminal</h1>
-                <div className="space-y-6">
-                    <div className="space-y-1.5">
-                        <label className="text-sm font-medium text-slate-700">Username</label>
-                        <input type="text" placeholder="Enter your username" className="w-full border border-slate-200 rounded-lg p-3 text-sm focus:outline-none focus:ring-2 focus:ring-slate-900/5 focus:border-slate-400" />
-                    </div>
-                    <div className="space-y-1.5">
-                        <label className="text-sm font-medium text-slate-700">Password</label>
-                        <input type="password" placeholder="Enter your password" className="w-full border border-slate-200 rounded-lg p-3 text-sm focus:outline-none focus:ring-2 focus:ring-slate-900/5 focus:border-slate-400" />
-                    </div>
-                    <button onClick={() => login()} className="w-full bg-[#007bff] hover:bg-[#0069d9] text-white font-semibold py-3 rounded-lg transition-all flex items-center justify-center gap-2">
-                        <svg className="w-5 h-5 fill-current" viewBox="0 0 24 24"><path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" /><path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" /><path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l3.66-2.84z" /><path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" /></svg>
-                        Log in with Google
-                    </button>
+        <div className="flex flex-col h-full space-y-8 bg-slate-900 p-8 rounded-3xl border border-slate-800 shadow-2xl overflow-hidden relative">
+            <div className="absolute top-0 right-0 p-8 opacity-10 pointer-events-none">
+                <div className="text-[120px] font-black italic">NYAYO</div>
+            </div>
+
+            <div className="flex justify-between items-center relative z-10">
+                <div>
+                    <h2 className="text-3xl font-black text-white italic uppercase tracking-tighter">Tactical Heatmap</h2>
+                    <p className="text-slate-400 text-sm font-bold uppercase tracking-[0.2em] mt-1">Stadia Intelligence Node 01</p>
                 </div>
+                <div className="flex gap-4">
+                    <div className="px-4 py-2 bg-slate-800 rounded-lg border border-slate-700 flex items-center gap-2">
+                        <div className="h-2 w-2 bg-emerald-500 rounded-full animate-pulse" />
+                        <span className="text-[10px] font-black text-white uppercase tracking-widest">Live Sensors</span>
+                    </div>
+                </div>
+            </div>
+
+            <div className="flex-1 relative flex items-center justify-center">
+                <svg viewBox="0 0 800 500" className="w-full max-w-4xl drop-shadow-[0_0_50px_rgba(0,0,0,0.5)]">
+                    {/* Stadium Perimeter */}
+                    <ellipse cx="400" cy="250" rx="380" ry="240" fill="none" stroke="#334155" strokeWidth="4" strokeDasharray="10 5" />
+                    <ellipse cx="400" cy="250" rx="350" ry="210" fill="#0f172a" stroke="#1e293b" strokeWidth="2" />
+
+                    {/* Central Pitch (Inner) */}
+                    <rect x="200" y="150" width="400" height="200" rx="100" fill="#1e293b" stroke="#334155" />
+
+                    {/* Zones Definition */}
+                    {/* Main Stage (Front Center) */}
+                    <path
+                        d="M 250,150 A 150,150 0 0 1 550,150 L 580,120 A 200,200 0 0 0 220,120 Z"
+                        fill={zones.find(z => z.name === "Main Stage")?.risk === 'critical' ? '#dc2626' : zones.find(z => z.name === "Main Stage")?.risk === 'warning' ? '#f59e0b' : '#334155'}
+                        className="transition-colors duration-500"
+                    />
+                    <text x="400" y="100" textAnchor="middle" fill="white" fontSize="10" fontWeight="900" className="uppercase tracking-widest opacity-50">Main Stage Area</text>
+
+                    {/* Food Court (Left Flank) */}
+                    <path
+                        d="M 150,200 A 300,300 0 0 0 150,300 L 100,320 A 350,350 0 0 1 100,180 Z"
+                        fill={zones.find(z => z.name === "Food Court")?.risk === 'critical' ? '#dc2626' : zones.find(z => z.name === "Food Court")?.risk === 'warning' ? '#f59e0b' : '#334155'}
+                        className="transition-colors duration-500"
+                    />
+
+                    {/* VIP (Right Flank) */}
+                    <path
+                        d="M 650,200 A 300,300 0 0 1 650,300 L 700,320 A 350,350 0 0 0 700,180 Z"
+                        fill={zones.find(z => z.name === "VIP Lounge")?.risk === 'critical' ? '#dc2626' : zones.find(z => z.name === "VIP Lounge")?.risk === 'warning' ? '#f59e0b' : '#334155'}
+                        className="transition-colors duration-500"
+                    />
+
+                    {/* North Gate (Top Left) */}
+                    <circle
+                        cx="180" cy="80" r="15"
+                        fill={zones.find(z => z.name === "North Gate")?.risk === 'critical' ? '#dc2626' : zones.find(z => z.name === "North Gate")?.risk === 'warning' ? '#f59e0b' : '#334155'}
+                        className="transition-colors duration-500"
+                    />
+                    <text x="180" y="55" textAnchor="middle" fill="white" fontSize="8" fontWeight="900" className="uppercase">North Gate</text>
+
+                    {/* South Gate (Bottom Right) */}
+                    <circle
+                        cx="620" cy="420" r="15"
+                        fill={zones.find(z => z.name === "South Gate")?.risk === 'critical' ? '#dc2626' : zones.find(z => z.name === "South Gate")?.risk === 'warning' ? '#f59e0b' : '#334155'}
+                        className="transition-colors duration-500"
+                    />
+                    <text x="620" y="450" textAnchor="middle" fill="white" fontSize="8" fontWeight="900" className="uppercase">South Gate</text>
+                </svg>
+            </div>
+
+            <div className="grid grid-cols-5 gap-4 relative z-10">
+                {zones.map(z => (
+                    <div key={z.name} className={`p-4 rounded-xl border ${z.risk === 'critical' ? 'bg-red-500/20 border-red-500 shadow-lg shadow-red-500/20' : 'bg-slate-800/50 border-slate-700'}`}>
+                        <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">{z.name}</p>
+                        <div className="flex justify-between items-baseline">
+                            <span className="text-xl font-black text-white italic tabular-nums">{Math.round((z.occupancy / z.capacity) * 100)}%</span>
+                            <span className={`text-[8px] font-black uppercase ${z.risk === 'critical' ? 'text-red-500' : 'text-slate-500'}`}>{z.risk}</span>
+                        </div>
+                    </div>
+                ))}
             </div>
         </div>
     );
 }
 
-export default function App() {
+// --- MAIN APPLICATION WRAPPER ---
+function MainApp() {
     const [user, setUser] = useState<UserData | null>(null);
-    const [activeView, setActiveView] = useState<View>("dashboard");
     const [search, setSearch] = useState("");
     const [isHighFlowMode, setIsHighFlowMode] = useState(false);
-
     const notifiedZones = useRef<Set<string>>(new Set());
+
+    const navigate = useNavigate();
+    const location = useLocation();
+
+    // Map URL path to internal active view
+    const activeView = useMemo(() => {
+        const path = location.pathname.replace("/", "");
+        return (path || "dashboard") as View;
+    }, [location.pathname]);
+
+    const handleNavigate = (view: View) => {
+        navigate(view === "dashboard" ? "/" : `/${view}`);
+    };
 
     const [rateSeries, setRateSeries] = useState<RatePoint[]>(() => {
         const now = new Date();
@@ -139,6 +202,7 @@ export default function App() {
             rate: 100 + Math.random() * 20
         }));
     });
+
     const [zones, setZones] = useState<ZoneState[]>(() => ZONES.map(z => ({
         ...z, occupancy: Math.round(z.capacity * 0.45), minutesToUnsafe: 30, risk: "safe", actions: getContextActions(z.type, "safe")
     })));
@@ -166,15 +230,8 @@ export default function App() {
                             duration: 5000,
                         });
                         notifiedZones.current.add(z.name);
-                    } else if (risk === "warning" && !notifiedZones.current.has(`${z.name}-warning`)) {
-                        toast.warning(`WARNING: ${z.name} Load Rising`, {
-                            description: `Utilization at ${Math.round((newOcc / z.capacity) * 100)}%. Deploying additional monitors.`,
-                            duration: 3000,
-                        });
-                        notifiedZones.current.add(`${z.name}-warning`);
                     } else if (risk === "safe") {
                         notifiedZones.current.delete(z.name);
-                        notifiedZones.current.delete(`${z.name}-warning`);
                     }
 
                     return { ...z, occupancy: Math.round(newOcc), minutesToUnsafe: Number(mins.toFixed(1)), risk, actions: getContextActions(z.type, risk) };
@@ -193,37 +250,41 @@ export default function App() {
     if (!user) return <LoginPage onLogin={setUser} />;
 
     return (
-        <div className="flex h-screen bg-slate-50 text-slate-900 font-sans selection:bg-slate-900 selection:text-white">
+        <div className="flex h-screen bg-slate-50 text-slate-900 font-sans selection:bg-slate-900 selection:text-white overflow-hidden">
             <Toaster position="top-right" richColors />
+
+            {/* Sidebar */}
             <aside className="w-64 bg-slate-900 text-white flex flex-col p-6 shrink-0 z-50 shadow-2xl">
-                <div className="flex items-center gap-3 mb-10 px-2" onClick={() => setActiveView("dashboard")}>
+                <div className="flex items-center gap-3 mb-10 px-2 cursor-pointer" onClick={() => handleNavigate("dashboard")}>
                     <div className="h-7 w-7 bg-white text-slate-900 flex items-center justify-center font-bold rounded-md">C</div>
-                    <span className="font-bold tracking-tight cursor-pointer">CrowdSafe</span>
+                    <span className="font-bold tracking-tight">CrowdSafe</span>
                 </div>
 
                 <nav className="flex-1 space-y-1">
-                    <div onClick={() => setActiveView("dashboard")} className={`nav-item ${activeView === "dashboard" ? "active" : "text-slate-400"}`}>Dashboard</div>
-                    <div onClick={() => setActiveView("logistics")} className={`nav-item ${activeView === "logistics" ? "active" : "text-slate-400"}`}>Logistics</div>
-                    <div onClick={() => setActiveView("sectors")} className={`nav-item ${activeView === "sectors" ? "active" : "text-slate-400"}`}>Sectors</div>
-                    <div onClick={() => setActiveView("analytics")} className={`nav-item ${activeView === "analytics" ? "active" : "text-slate-400"}`}>Analytics</div>
-                    <div onClick={() => setActiveView("settings")} className={`nav-item ${activeView === "settings" ? "active" : "text-slate-400"}`}>Settings</div>
+                    <div onClick={() => handleNavigate("dashboard")} className={`nav-item ${activeView === "dashboard" ? "active" : "text-slate-400"}`}>Dashboard</div>
+                    <div onClick={() => handleNavigate("heatmap")} className={`nav-item ${activeView === "heatmap" ? "active" : "text-slate-400"}`}>Tactical Map</div>
+                    <div onClick={() => handleNavigate("logistics")} className={`nav-item ${activeView === "logistics" ? "active" : "text-slate-400"}`}>Logistics</div>
+                    <div onClick={() => handleNavigate("sectors")} className={`nav-item ${activeView === "sectors" ? "active" : "text-slate-400"}`}>Sectors</div>
+                    <div onClick={() => handleNavigate("analytics")} className={`nav-item ${activeView === "analytics" ? "active" : "text-slate-400"}`}>Analytics</div>
+                    <div onClick={() => handleNavigate("settings")} className={`nav-item ${activeView === "settings" ? "active" : "text-slate-400"}`}>Settings</div>
                 </nav>
 
-                <div className="pt-6 border-t border-slate-800 px-2">
-                    <p className="text-[10px] uppercase font-bold text-slate-500 tracking-wider">Simulation Core</p>
+                <div className="pt-6 border-t border-slate-800 px-2 text-[10px] font-black text-slate-500 uppercase">
+                    Simulation Core v4.2
                 </div>
             </aside>
 
-            <main className="flex-1 flex flex-col overflow-y-auto scrollbar-hide">
+            {/* Main Content Area */}
+            <main className="flex-1 flex flex-col overflow-hidden">
                 <header className="px-8 py-6 flex justify-between items-center bg-white border-b border-slate-200 sticky top-0 z-40">
                     <div className="flex items-center gap-8">
                         <div>
                             <h1 className="text-xl font-bold text-slate-900 capitalize italic tracking-tight">{activeView}</h1>
-                            <p className="text-xs text-slate-500 font-medium">Predictive Monitoring Station</p>
+                            <p className="text-xs text-slate-500 font-medium tracking-wide">Predictive Intelligence Feed</p>
                         </div>
                         <div className="flex items-center gap-3 bg-slate-50 p-2 rounded-lg border border-slate-200">
-                            <span className={`text-[9px] font-black uppercase tracking-wider ${isHighFlowMode ? 'text-red-500' : 'text-slate-400'}`}>
-                                {isHighFlowMode ? 'SURGE STATE' : 'NORMALIZED'}
+                            <span className={`text-[9px] font-black uppercase ${isHighFlowMode ? 'text-red-500' : 'text-slate-400'}`}>
+                                {isHighFlowMode ? 'SURGE STATE' : 'NOMINAL'}
                             </span>
                             <button
                                 onClick={() => setIsHighFlowMode(!isHighFlowMode)}
@@ -235,15 +296,11 @@ export default function App() {
                     </div>
 
                     <div className="flex items-center gap-4">
-                        <div className="relative w-64">
-                            <input
-                                type="text"
-                                value={search}
-                                onChange={(e) => setSearch(e.target.value)}
-                                placeholder="Search sectors..."
-                                className="w-full bg-slate-50 border border-slate-200 rounded-lg py-2 px-4 text-xs font-medium focus:ring-1 focus:ring-slate-900 transition-all outline-none"
-                            />
-                        </div>
+                        <input
+                            type="text" value={search} onChange={(e) => setSearch(e.target.value)}
+                            placeholder="Search sectors..."
+                            className="w-64 bg-slate-50 border border-slate-200 rounded-lg py-2 px-4 text-xs font-medium focus:ring-1 focus:ring-slate-900 outline-none"
+                        />
                         <div className="h-px w-6 bg-slate-200 rotate-90" />
                         <div className="flex items-center gap-3 pr-2">
                             <div className="text-right">
@@ -255,280 +312,134 @@ export default function App() {
                     </div>
                 </header>
 
-                <div className="p-8">
+                <div className="p-8 flex-1 overflow-y-auto">
                     <AnimatePresence>
                         {isHighFlowMode && (
-                            <motion.div
-                                initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }}
-                                className="mb-8 overflow-hidden"
-                            >
+                            <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="mb-8 overflow-hidden">
                                 <div className="bg-red-600 text-white p-5 rounded-xl flex items-center justify-between shadow-xl shadow-red-200/50">
                                     <div className="flex items-center gap-4">
                                         <div className="animate-pulse bg-white p-2 rounded-full text-red-600 font-black text-xs">!</div>
                                         <div>
-                                            <p className="text-xs font-black uppercase tracking-[0.2em] leading-none mb-1">System Overload Alert</p>
-                                            <p className="text-sm font-bold opacity-90">Simulating acute surge at primary entry points. Activating emergency protocols.</p>
+                                            <p className="text-xs font-black uppercase tracking-widest leading-none mb-1">Inflow Surge Detected</p>
+                                            <p className="text-sm font-bold opacity-90">Simulating acute density buildup at Nyayo perimeter.</p>
                                         </div>
-                                    </div>
-                                    <div className="bg-white/10 px-4 py-2 rounded-lg border border-white/20">
-                                        <p className="text-[10px] font-black uppercase tracking-widest opacity-60">Status</p>
-                                        <p className="text-sm font-black italic uppercase tracking-tighter">SURGE ACTIVE</p>
                                     </div>
                                 </div>
                             </motion.div>
                         )}
                     </AnimatePresence>
 
+                    {/* ROUTING VIEWS */}
                     {activeView === "dashboard" && (
                         <div className="space-y-8">
                             <div className="grid grid-cols-4 gap-6">
-                                <div className="data-card group hover:border-slate-400 transition-colors">
-                                    <p className="label-sm">Entry Rate</p>
-                                    <div className="flex items-baseline gap-2">
-                                        <h3 className={`value-lg transition-colors ${isHighFlowMode ? 'text-red-600' : 'text-slate-900'}`}>{rateSeries[rateSeries.length - 1].rate}</h3>
-                                        <span className="text-[10px] font-black text-slate-400 uppercase italic">/min</span>
-                                    </div>
-                                </div>
-                                <div className="data-card">
-                                    <p className="label-sm">Total Facility Load</p>
-                                    <div className="flex items-baseline gap-2">
-                                        <h3 className="value-lg">{zones.reduce((s, z) => s + z.occupancy, 0).toLocaleString()}</h3>
-                                        <span className="text-[10px] font-black text-slate-400 uppercase italic">HC</span>
-                                    </div>
-                                </div>
-                                <div className="data-card">
-                                    <p className="label-sm">Breach Alerts</p>
-                                    <h3 className={`value-lg ${zones.some(z => z.risk === 'critical') ? 'text-red-600' : 'text-slate-900'}`}>{zones.filter(z => z.risk === 'critical').length}</h3>
-                                </div>
-                                <div className="data-card">
-                                    <p className="label-sm">Analysis Accuracy</p>
-                                    <h3 className="value-lg text-emerald-600 tracking-tighter">98.4<span className="text-sm">%</span></h3>
-                                </div>
+                                <div className="data-card"><p className="label-sm">Entry Rate</p><h3 className={`value-lg ${isHighFlowMode ? 'text-red-500' : ''}`}>{rateSeries[rateSeries.length - 1].rate}</h3></div>
+                                <div className="data-card"><p className="label-sm">Active Load</p><h3 className="value-lg">{zones.reduce((s, z) => s + z.occupancy, 0).toLocaleString()}</h3></div>
+                                <div className="data-card"><p className="label-sm">Breach Alerts</p><h3 className={`value-lg ${zones.some(z => z.risk === 'critical') ? 'text-red-500' : ''}`}>{zones.filter(z => z.risk === 'critical').length}</h3></div>
+                                <div className="data-card"><p className="label-sm">Accuracy</p><h3 className="value-lg text-emerald-600">98.4%</h3></div>
                             </div>
-
                             <div className="grid grid-cols-3 gap-6">
-                                <div className="col-span-2 data-card flex flex-col min-h-[450px]">
-                                    <h3 className="font-black text-sm uppercase italic tracking-tighter mb-8 text-slate-400 underline decoration-slate-200 underline-offset-8">Predictive Inflow Model</h3>
-                                    <div className="flex-1">
-                                        <ResponsiveContainer width="100%" height="100%">
-                                            <AreaChart data={rateSeries}>
-                                                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-                                                <XAxis dataKey="t" hide />
-                                                <YAxis stroke="#94a3b8" fontSize={9} fontStyle="italic" fontWeight="700" axisLine={false} tickLine={false} />
-                                                <Tooltip contentStyle={{ borderRadius: '12px', border: '1px solid #e2e8f0', boxShadow: '0 10px 25px -5px rgba(0,0,0,0.05)' }} />
-                                                <Area
-                                                    type="monotone"
-                                                    dataKey="rate"
-                                                    stroke={isHighFlowMode ? "#dc2626" : "#0f172a"}
-                                                    strokeWidth={3}
-                                                    fill={isHighFlowMode ? "#dc2626" : "#0f172a"}
-                                                    fillOpacity={0.03}
-                                                />
-                                            </AreaChart>
-                                        </ResponsiveContainer>
-                                    </div>
+                                <div className="col-span-2 data-card h-[400px]">
+                                    <h3 className="font-black text-xs uppercase italic text-slate-400 mb-6">Inflow Velocity</h3>
+                                    <ResponsiveContainer><AreaChart data={rateSeries}><CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" /><XAxis dataKey="t" hide /><YAxis hide /><Tooltip /><Area type="monotone" dataKey="rate" stroke={isHighFlowMode ? "#dc2626" : "#0f172a"} fill={isHighFlowMode ? "#dc2626" : "#0f172a"} fillOpacity={0.03} strokeWidth={3} /></AreaChart></ResponsiveContainer>
                                 </div>
-                                <div className="data-card flex flex-col">
-                                    <h3 className="font-black text-sm uppercase italic tracking-tighter mb-8 text-slate-400 underline decoration-slate-200 underline-offset-8">Sector Priorities</h3>
-                                    <div className="space-y-6 flex-1">
-                                        {[...zones].sort((a, b) => b.occupancy - a.occupancy).map((z, i) => (
-                                            <div key={z.name} className="flex items-center justify-between group">
-                                                <div className="flex items-center gap-4">
-                                                    <span className={`text-[9px] font-black font-sans ${z.risk === 'critical' ? 'text-red-500' : 'text-slate-300'}`}>0{i + 1}</span>
-                                                    <span className="text-sm font-bold text-slate-700 group-hover:text-slate-900 transition-colors uppercase tracking-tight">{z.name}</span>
-                                                </div>
-                                                <div className="text-right">
-                                                    <p className={`text-sm font-black tabular-nums ${z.risk === 'critical' ? 'text-red-600' : 'text-slate-900'}`}>{z.occupancy}</p>
-                                                    <p className={`text-[8px] font-black uppercase tracking-widest ${z.risk === 'critical' ? 'text-red-400' : 'text-slate-400'}`}>{z.risk}</p>
-                                                </div>
+                                <div className="data-card overflow-y-auto">
+                                    <h3 className="font-black text-xs uppercase italic text-slate-400 mb-6">Zone Load</h3>
+                                    <div className="space-y-4">
+                                        {zones.sort((a, b) => b.occupancy - a.occupancy).map(z => (
+                                            <div key={z.name} className="flex justify-between items-center">
+                                                <span className="text-sm font-bold uppercase tracking-tight">{z.name}</span>
+                                                <span className={`text-sm font-black tabular-nums ${z.risk === 'critical' ? 'text-red-600' : ''}`}>{z.occupancy}</span>
                                             </div>
                                         ))}
-                                    </div>
-                                    <div className="mt-6 pt-6 border-t border-slate-100">
-                                        <button className="w-full py-2 bg-slate-900 text-white rounded-lg text-[9px] font-black uppercase tracking-[0.2em] shadow-lg shadow-slate-200">Export Deployment Log</button>
                                     </div>
                                 </div>
                             </div>
                         </div>
                     )}
 
+                    {activeView === "heatmap" && <HeatmapView zones={zones} />}
+
                     {activeView === "logistics" && (
-                        <div className="grid grid-cols-2 gap-8">
-                            <div className="data-card flex flex-col h-full">
-                                <h3 className="font-black text-sm uppercase italic mb-8 text-slate-400">Tactical Recommendations</h3>
-                                <div className="space-y-4 flex-1">
+                        <div className="grid grid-cols-2 gap-8 h-full">
+                            <div className="data-card flex flex-col pt-0">
+                                <h3 className="font-black text-xs uppercase italic text-slate-400 py-6 sticky top-0 bg-white z-10">Protocols</h3>
+                                <div className="space-y-4 overflow-y-auto pb-4">
                                     {zones.map(z => (
-                                        <div key={z.name} className={`p-5 rounded-xl border-l-[6px] flex justify-between items-center transition-all bg-white ${z.risk === 'critical' ? 'border-red-600 shadow-xl shadow-red-50' : 'border-slate-100 shadow-sm'}`}>
-                                            <div>
-                                                <p className="text-sm font-black uppercase tracking-tighter text-slate-800">{z.name}</p>
-                                                <p className="text-[10px] font-bold text-slate-400 tracking-wide uppercase italic">Level: {z.risk}</p>
-                                            </div>
-                                            <div className="flex flex-wrap gap-2 justify-end max-w-[200px]">
-                                                {z.actions.map(a => (
-                                                    <span key={a} className={`text-[9px] font-black px-2 py-1 rounded-md uppercase tracking-wider ${z.risk === 'critical' ? 'bg-red-600 text-white' : 'bg-slate-100 text-slate-500'}`}>
-                                                        {a}
-                                                    </span>
-                                                ))}
-                                            </div>
+                                        <div key={z.name} className={`p-5 rounded-2xl border-l-4 ${z.risk === 'critical' ? 'border-red-600 bg-red-50/20' : 'border-slate-100 bg-white'} flex justify-between items-center shadow-sm`}>
+                                            <p className="font-black text-sm uppercase italic tracking-tighter">{z.name}</p>
+                                            <div className="flex gap-2">{z.actions.map(a => <span key={a} className={`text-[8px] font-black px-2 py-1 rounded-md uppercase ${z.risk === 'critical' ? 'bg-red-600 text-white' : 'bg-slate-100 text-slate-500'}`}>{a}</span>)}</div>
                                         </div>
                                     ))}
                                 </div>
                             </div>
-                            <div className={`data-card flex flex-col justify-between overflow-hidden relative transition-all duration-700 ${isHighFlowMode ? 'bg-red-600' : 'bg-slate-900'} text-white shadow-2xl shadow-slate-900/40`}>
-                                <div className="relative z-10 space-y-8">
-                                    <div>
-                                        <span className="text-[10px] font-black uppercase tracking-[0.4em] opacity-40">System Node 01</span>
-                                        <h3 className="text-2xl font-black italic uppercase tracking-tighter mt-1">Operational Core</h3>
-                                    </div>
-                                    <div className="bg-white/5 border border-white/10 p-6 rounded-2xl backdrop-blur-md">
-                                        <p className="text-sm font-bold leading-relaxed mb-4 italic">
-                                            {isHighFlowMode
-                                                ? "URGENT PROTOCOL: Detecting critical inflow surge at Nyayo Perimeter Gates. Deploy Guard Surge Core to North Gate immediately. Halt ticketing at South Gate to equalize pit pressure."
-                                                : "CORE STABLE: System is within nominal load variance. Monitor VIP zones for localized bottlenecks. No manual deployment necessary at this time."
-                                            }
-                                        </p>
-                                        <div className="flex items-center gap-4 pt-4 border-t border-white/10 mt-4">
-                                            <div className="h-2 w-2 bg-emerald-400 rounded-full animate-pulse" />
-                                            <span className="text-[9px] font-black uppercase tracking-widest opacity-60">AI Intelligence Active</span>
-                                        </div>
-                                    </div>
+                            <div className={`data-card transition-all duration-700 ${isHighFlowMode ? 'bg-red-600' : 'bg-slate-900'} text-white p-10 flex flex-col justify-between shadow-2xl`}>
+                                <div className="space-y-8">
+                                    <p className="text-[9px] font-black uppercase tracking-[0.4em] opacity-40">Tactical AI Engine</p>
+                                    <p className="text-lg font-black italic uppercase leading-relaxed tracking-tighter shadow-sm">
+                                        {isHighFlowMode ? "CRITICAL: SURGE DETECTED AT NYAYO GATES. REDIRECT ALL FLOW-B TO NORTHERN BYPASS. ACTIVATE SECONDARY BARRIERS IN SECTOR 2." : "CORE STATUS: STABLE. LOAD VARIANCE WITHIN NOMINAL BOUNDS. MONITORING VIP ACCESS CHANNELS."}
+                                    </p>
                                 </div>
-                                <div className="pt-10 flex gap-4 relative z-10">
-                                    <button className={`flex-1 py-4 rounded-xl text-[10px] font-black uppercase tracking-[0.2em] transition-all shadow-xl hover:scale-[1.02] ${isHighFlowMode ? 'bg-white text-red-600 shadow-red-900/20' : 'bg-white text-slate-900 shadow-slate-900/20'}`}>Global Broadcast</button>
-                                    <button className="flex-1 py-4 rounded-xl text-[10px] font-black uppercase tracking-[0.2em] bg-transparent border border-white/20 hover:bg-white/5 transition-colors">Request Support</button>
-                                </div>
-                                {isHighFlowMode && (
-                                    <motion.div animate={{ scale: [1, 1.2, 1], opacity: [0.1, 0.2, 0.1] }} transition={{ repeat: Infinity, duration: 3 }}
-                                        className="absolute -right-20 -top-20 w-96 h-96 bg-white rounded-full blur-[100px] pointer-events-none"
-                                    />
-                                )}
+                                <button className="w-full bg-white text-slate-900 font-black py-4 rounded-2xl uppercase tracking-[0.2em] text-[10px] shadow-xl hover:scale-[1.01] active:scale-95 transition-all">Broadcast Emergency Alert</button>
                             </div>
                         </div>
                     )}
 
                     {activeView === "sectors" && (
-                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
+                        <div className="grid grid-cols-3 gap-6">
                             {filteredZones.map(z => (
-                                <motion.div
-                                    key={z.name} layout
-                                    className={`data-card transition-all border-b-[8px] ${z.risk === 'critical' ? 'border-b-red-600 bg-red-50/30' : 'border-b-slate-100 hover:border-b-slate-300'}`}
-                                >
-                                    <div className="flex justify-between items-start mb-10">
-                                        <div>
-                                            <span className="text-[9px] font-black uppercase tracking-widest text-slate-400 mb-1 block">ZONE NAME</span>
-                                            <h4 className="font-black text-xl uppercase tracking-tighter italic">{z.name}</h4>
-                                        </div>
-                                        <span className={`px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest shadow-sm ${z.risk === 'critical' ? 'bg-red-600 text-white' : 'bg-slate-100 text-slate-500'}`}>
-                                            {z.risk}
-                                        </span>
+                                <div key={z.name} className={`data-card transition-all ${z.risk === 'critical' ? 'border-b-8 border-red-600 bg-red-50/20 shadow-xl shadow-red-100' : 'border-b-4 border-slate-100'}`}>
+                                    <div className="flex justify-between items-start mb-6">
+                                        <h4 className="font-black text-lg uppercase italic tracking-tighter">{z.name}</h4>
+                                        <span className={`text-[8px] font-black px-2 py-1 rounded uppercase ${z.risk === 'critical' ? 'bg-red-600 text-white' : 'bg-slate-100'}`}>{z.risk}</span>
                                     </div>
-                                    <div className="space-y-4 mb-10">
-                                        <div className="flex justify-between text-[10px] font-black tracking-widest uppercase italic">
-                                            <span className="text-slate-400">Current Density</span>
-                                            <span className={z.risk === 'critical' ? 'text-red-600' : 'text-slate-900'}>{Math.round((z.occupancy / z.capacity) * 100)}%</span>
-                                        </div>
-                                        <div className="h-2 bg-slate-100 rounded-full overflow-hidden p-[2px]">
-                                            <motion.div animate={{ width: `${(z.occupancy / z.capacity) * 100}%` }}
-                                                className={`h-full rounded-full transition-colors ${z.risk === 'critical' ? 'bg-red-600' : 'bg-slate-900 shadow-[0_0_10px_rgba(0,0,0,0.1)]'}`}
-                                            />
-                                        </div>
+                                    <div className="h-2 bg-slate-100 rounded-full overflow-hidden mb-8"><motion.div animate={{ width: `${(z.occupancy / z.capacity) * 100}%` }} className={`h-full ${z.risk === 'critical' ? 'bg-red-600' : 'bg-slate-900'}`} /></div>
+                                    <div className={`p-6 rounded-2xl flex flex-col gap-1 ${z.risk === 'critical' ? 'bg-red-600 text-white shadow-xl' : 'bg-slate-50'}`}>
+                                        <p className="text-[8px] font-black uppercase opacity-40">Time to Breach</p>
+                                        <p className="text-3xl font-black italic tracking-tighter tabular-nums">{z.minutesToUnsafe}<span className="text-xs ml-1 uppercase">min</span></p>
                                     </div>
-                                    <div className={`p-6 rounded-2xl flex items-center justify-between ${z.risk === 'critical' ? 'bg-red-600 text-white shadow-2xl shadow-red-200' : 'bg-slate-50 border border-slate-100 shadow-inner'}`}>
-                                        <div>
-                                            <p className={`text-[9px] font-black uppercase tracking-[0.2em] mb-1 ${z.risk === 'critical' ? 'text-white/60' : 'text-slate-400'}`}>Time to Unsafe</p>
-                                            <p className="text-3xl font-black tabular-nums tracking-tighter italic">{z.minutesToUnsafe}<span className="text-sm ml-1 uppercase">min</span></p>
-                                        </div>
-                                        {z.risk !== 'safe' && (
-                                            <div className="animate-bounce p-3 bg-white/20 rounded-full">
-                                                <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" /></svg>
-                                            </div>
-                                        )}
-                                    </div>
-                                </motion.div>
+                                </div>
                             ))}
                         </div>
                     )}
 
                     {activeView === "analytics" && (
-                        <div className="space-y-8">
-                            <div className="data-card h-[600px] flex flex-col group">
-                                <div className="flex justify-between items-center mb-12">
-                                    <div>
-                                        <h3 className="font-black text-2xl uppercase italic tracking-tighter">Load Topology</h3>
-                                        <p className="text-xs font-bold text-slate-400 uppercase tracking-widest mt-1">Cross-sector utilization distribution</p>
-                                    </div>
-                                    <div className="flex gap-2">
-                                        <div className="h-3 w-3 bg-slate-900 rounded-sm" />
-                                        <div className="h-3 w-3 bg-red-600 rounded-sm" />
-                                    </div>
-                                </div>
-                                <div className="flex-1">
-                                    <ResponsiveContainer width="100%" height="100%">
-                                        <BarChart data={zones} margin={{ bottom: 20 }}>
-                                            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-                                            <XAxis dataKey="name" fontSize={10} fontStyle="italic" fontWeight="900" axisLine={false} tickLine={false} />
-                                            <YAxis hide />
-                                            <Tooltip cursor={{ fill: '#f8fafc' }} contentStyle={{ borderRadius: '16px', border: 'none', boxShadow: '0 20px 50px rgba(0,0,0,0.1)' }} />
-                                            <Bar dataKey="occupancy" radius={[6, 6, 0, 0]} barSize={50}>
-                                                {zones.map((z, i) => (
-                                                    <Cell key={i} fill={z.risk === 'critical' ? '#dc2626' : '#0f172a'} />
-                                                ))}
-                                            </Bar>
-                                        </BarChart>
-                                    </ResponsiveContainer>
-                                </div>
-                            </div>
+                        <div className="data-card h-[500px] flex flex-col p-10">
+                            <h3 className="font-black text-2xl uppercase italic tracking-tighter mb-10">Load Topology</h3>
+                            <ResponsiveContainer><BarChart data={zones} margin={{ bottom: 20 }}><CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" /><XAxis dataKey="name" fontStyle="italic" fontWeight="900" fontSize={10} axisLine={false} tickLine={false} /><YAxis hide /><Tooltip /><Bar dataKey="occupancy" radius={[6, 6, 0, 0]} barSize={50}>{zones.map((z, i) => <Cell key={i} fill={z.risk === 'critical' ? '#dc2626' : '#0f172a'} />)}</Bar></BarChart></ResponsiveContainer>
                         </div>
                     )}
 
                     {activeView === "settings" && (
-                        <div className="max-w-2xl mx-auto space-y-8 pt-10">
+                        <div className="max-w-xl mx-auto pt-10 space-y-8">
                             <div className="data-card p-10 space-y-10">
-                                <div className="border-b border-slate-100 pb-8">
-                                    <h3 className="font-black text-2xl uppercase italic tracking-tighter">System Engine Settings</h3>
-                                    <p className="text-[10px] font-bold text-slate-400 uppercase tracking-[0.3em] mt-2">v4.2.0-PRO-TERMINAL</p>
-                                </div>
-                                <div className="space-y-8">
-                                    <div className="flex justify-between items-center">
-                                        <div className="space-y-1">
-                                            <p className="text-sm font-black uppercase tracking-tight">Core Simulation Velocity</p>
-                                            <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">Signal processing interval</p>
-                                        </div>
-                                        <div className="bg-slate-50 px-6 py-3 rounded-2xl border border-slate-100 font-black text-slate-900 tracking-tighter italic">
-                                            {TICK_MS}<span className="text-[10px] ml-1 uppercase opacity-40">ms</span>
-                                        </div>
-                                    </div>
-                                    <div className="flex justify-between items-center">
-                                        <div className="space-y-1">
-                                            <p className="text-sm font-black uppercase tracking-tight">Breach Threshold Alpha</p>
-                                            <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">Unsafe occupancy trigger point</p>
-                                        </div>
-                                        <div className="bg-slate-50 px-6 py-3 rounded-2xl border border-slate-100 font-black text-slate-900 tracking-tighter italic">
-                                            85<span className="text-[10px] ml-1 uppercase opacity-40">%</span>
-                                        </div>
-                                    </div>
-                                    <div className="flex justify-between items-center">
-                                        <div className="space-y-1">
-                                            <p className="text-sm font-black uppercase tracking-tight">Predictive Logic Node</p>
-                                            <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">Signal smoothing algorithm</p>
-                                        </div>
-                                        <div className="bg-emerald-50 px-6 py-3 rounded-2xl border border-emerald-100 font-black text-emerald-600 tracking-[0.2em] italic text-[10px] uppercase">
-                                            Monotone Cubic
-                                        </div>
-                                    </div>
+                                <div className="border-b border-slate-100 pb-8"><h3 className="font-black text-2xl uppercase italic tracking-tighter">Engine Config</h3><p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mt-2">v4.2.0-PRO</p></div>
+                                <div className="space-y-6">
+                                    <div className="flex justify-between items-center text-sm"><span className="font-bold opacity-60 uppercase">Simulation Tick</span><span className="font-black italic">{TICK_MS}ms</span></div>
+                                    <div className="flex justify-between items-center text-sm"><span className="font-bold opacity-60 uppercase">Critical Threshold</span><span className="font-black italic">85%</span></div>
+                                    <div className="flex justify-between items-center text-sm font-black uppercase text-emerald-600 italic">Predictive Logic Alpha v1</div>
                                 </div>
                             </div>
-                            <div className="flex flex-col gap-4">
-                                <button className="w-full bg-slate-100 text-slate-400 font-black py-5 rounded-2xl uppercase tracking-[0.2em] text-[10px] cursor-not-allowed">Reset Deployment History</button>
-                                <button className="w-full bg-red-600 text-white font-black py-6 rounded-2xl uppercase tracking-[0.3em] shadow-2xl shadow-red-300 hover:bg-red-700 transition-all hover:scale-[1.01] active:scale-95 flex items-center justify-center gap-4">
-                                    <span className="h-2 w-2 bg-white rounded-full animate-ping" />
-                                    Critical System Halt
-                                </button>
-                            </div>
+                            <button className="w-full bg-red-600 text-white font-black py-6 rounded-2xl uppercase tracking-[0.3em] shadow-2xl hover:bg-red-700 transition-all flex items-center justify-center gap-4 hover:scale-[1.01] active:scale-95"><div className="h-2 w-2 bg-white rounded-full animate-ping" />Immediate System Halt</button>
                         </div>
                     )}
                 </div>
             </main>
         </div>
+    );
+}
+
+export default function App() {
+    return (
+        <BrowserRouter>
+            <Routes>
+                <Route path="/" element={<MainApp />} />
+                <Route path="/heatmap" element={<MainApp />} />
+                <Route path="/logistics" element={<MainApp />} />
+                <Route path="/sectors" element={<MainApp />} />
+                <Route path="/analytics" element={<MainApp />} />
+                <Route path="/settings" element={<MainApp />} />
+            </Routes>
+        </BrowserRouter>
     );
 }
