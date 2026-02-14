@@ -9,15 +9,17 @@ CrowdSafe is an AI-powered simulation and real-time monitoring terminal designed
 - **Automated Response Protocols**: Immediate, AI-driven safety instructions for stewards and security personnel.
 - **Enterprise SaaS Interface**: A clean, professional dashboard designed for high-pressure mission control environments.
 
-## Local Relevance: Breaking the Cycle of Tragedy
+## Local Relevance: Ending the Recurring Nightmare at Nyayo National Stadium
 
-The urgent need for CrowdSafe is underscored by a recurring history of preventable tragedies at **Nyayo National Stadium**:
+Nyayo National Stadium has become a tragic symbol of preventable crowd disasters in Kenya. Despite not being at full capacity inside, fans have repeatedly died at the gates due to poor visibility, delayed entry, limited access points, and reactive crowd control.
 
-- **2025 (Asake Concert)**: 20-year-old **Karen Lojore** lost her life in a crowd crush that left thousands mourning.
-- **2010 (Mashemeji Derby)**: 7 fans were killed in a stampede during a match between **Gor Mahia and AFC Leopards**. Eyewitnesses described people "lying on each other like charcoal" as limited access forced fans to break through gates.
-- **2005 (World Cup Qualifier)**: A similar stampede claimed another life, leading to a temporary FIFA ban.
+Key incidents include:
+- **December 20, 2025 – Asake & Gabzy Concert**: 20-year-old **Karen Eleman Lojore** was crushed to death in a stampede near an entrance gate. The tragedy sparked national mourning and legal action for stricter event regulations.
+- **October 2010 – Mashemeji Derby (Gor Mahia vs AFC Leopards)**: Seven fans died and dozens were injured in a stampede. Eyewitnesses described victims "lying on each other like charcoal."
+- **July 2005 – World Cup Qualifier (Kenya vs Morocco)**: One fan was trampled to death, prompting a temporary FIFA ban on the venue.
+- **October 2025 – State Funeral for Raila Odinga**: A stampede killed two people and injured over 160 others, highlighting management failures even at non-ticketed national events.
 
-CrowdSafe addresses the systemic failure where stadiums "are not full," yet fans die at the gates due to limited visibility and reactive logistics. By moving to predictive, data-driven monitoring, we can ensure that Kenyan events—whether football or music—never turn into scenes of "people lying on each other like charcoal." CrowdSafe is our answer to ensuring music remains a "way of sharing love and joy" without the risk of such profound loss.
+CrowdSafe breaks this cycle by shifting from reactive logistics to **engineered prevention**—ensuring Kenyan events remain celebrations of joy, not sites of grief.
 
 ## Tech Stack
 
